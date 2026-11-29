@@ -12,7 +12,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Screen } from '../../components/Screen';
 import { BookCover } from '../../components/BookCover';
@@ -212,6 +212,7 @@ function Scrubber({
 }
 
 export default function Player() {
+  const navigation = useNavigation();
   const now = useNowPlaying();
   const { width: screenWidth } = useWindowDimensions();
   const [settings, update] = useSettings();
@@ -286,10 +287,15 @@ export default function Player() {
       ? settings.sleepTimerMinutes
       : null;
 
-  const collapse = () =>
-    router.canGoBack()
-      ? router.back()
-      : router.navigate('/Test/library');
+  // Minimizing lands on a tab screen, where the mini player lives. Opened from a tab (the mini player, or a book tapped
+  // on the shelf), that's just going back. Opened from a book's page (reached from the shelf or from Upload), those
+  // screens are cleared and the shelf is shown instead of the book page.
+  const collapse = () => {
+    const stack = navigation.getState();
+    const below = stack ? stack.routes[stack.index - 1] : undefined;
+    if (below?.name === '(tabs)') router.back();
+    else router.dismissTo('/Test/shelf');
+  };
 
   const nextSpeed = () =>
     playback.setSpeed(

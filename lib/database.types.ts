@@ -831,6 +831,36 @@ export type Database = {
           },
         ]
       }
+      room_invites: {
+        Row: {
+          created_at: string
+          id: string
+          invitee_id: string
+          inviter_id: string
+          responded_at: string | null
+          room_id: string
+          status: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          invitee_id: string
+          inviter_id: string
+          responded_at?: string | null
+          room_id: string
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          invitee_id?: string
+          inviter_id?: string
+          responded_at?: string | null
+          room_id?: string
+          status?: string
+        }
+        Relationships: []
+      }
       room_members: {
         Row: {
           joined_at: string
@@ -1559,6 +1589,23 @@ export type Database = {
       increment_play_count: {
         Args: { p_community_book_id: string }
         Returns: number
+      }
+      accept_room_invite: { Args: { p_invite: string }; Returns: string }
+      decline_room_invite: { Args: { p_invite: string }; Returns: undefined }
+      invite_to_room: { Args: { p_room: string; p_user: string }; Returns: string }
+      my_room_invites: {
+        Args: never
+        Returns: {
+          book_title: string
+          created_at: string
+          id: string
+          inviter_avatar: string | null
+          inviter_id: string
+          inviter_name: string
+          room_id: string
+          room_name: string
+          visibility: Database["public"]["Enums"]["room_visibility"]
+        }[]
       }
       is_room_member: { Args: { p_room: string }; Returns: boolean }
       join_room_by_code: { Args: { p_code: string }; Returns: string }

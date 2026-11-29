@@ -25,6 +25,8 @@ import { CityLoader } from '../../components/CityLoader';
 import { Reveal } from '../../components/Reveal';
 import { RoomTags } from '../../components/RoomTags';
 import { Avatar } from '../../components/Avatar';
+import { Sheet } from '../../components/Sheet';
+import { getInvitableFriends, inviteToRoom, type InvitableFriend } from '../../data/invites';
 import { colors, fonts, type } from '../../../theme';
 import { confirm, notify } from '../../../lib/notify';
 import {
@@ -70,6 +72,9 @@ export default function Room() {
   const [spoiler, setSpoiler] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
+  // Invite friends sheet: null while closed; the friends not in the room yet once open.
+  const [inviting, setInviting] = useState<InvitableFriend[] | 'loading' | null>(null);
+  const [sendingInvite, setSendingInvite] = useState<string | null>(null);
 
   const load = useCallback(() => {
     let active = true;
@@ -337,6 +342,28 @@ export default function Room() {
     Share.share({
       message: `Join my book room “${room.name}” on Echo. We’re reading ${room.bookTitle}. Invite code: ${room.inviteCode}`,
     }).catch(() => {});
+  };
+
+  const openInvites = () => {
+    if (!data) return;
+    setInviting('loading');
+    getInvitableFriends(id, data.members.map((m) => m.id)).then(setInviting, (e: Error) => {
+      setInviting(null);
+      notify('Couldn’t load your friends', e.message);
+    });
+  };
+
+  const invite = async (friend: InvitableFriend) => {
+    if (sendingInvite) return;
+    setSendingInvite(friend.id);
+    try {
+      await inviteToRoom(id, friend.id);
+      setInviting((list) => Array.isArray(list) ? list.map((f) => (f.id === friend.id ? { ...f, invited: true } : f)) : list);
+    } catch (e) {
+      notify('Couldn’t send the invite', e instanceof Error ? e.message : 'Try again in a moment.');
+    } finally {
+      setSendingInvite(null);
+    }
   };
 
   const friendButton = (
@@ -618,6 +645,13 @@ export default function Room() {
               )}
             </View>
           )}
+          {room.joined && (
+            <Pressable onPress={openInvites} style={[s.membersRow, { marginTop: 10 }]} accessibilityRole="button">
+              <Ionicons name="person-add-outline" size={17} color={colors.dim} />
+              <Text style={[s.author, { flex: 1 }]}>Invite friends</Text>
+              <Ionicons name="chevron-forward" size={17} color={colors.faint} />
+            </Pressable>
+          )}
         </Reveal>
 
         {room.joined ? (
@@ -891,6 +925,30 @@ export default function Room() {
           {body}
         </ScrollView>
       </KeyboardAvoidingView>
+      <Sheet visible={inviting !== null} onClose={() => setInviting(null)} title="Invite friends">
+        {inviting === 'loading' ? (
+          <ActivityIndicator color={colors.text} style={{ marginVertical: 24 }} />
+        ) : inviting && inviting.length === 0 ? (
+          <Text style={[type.body, { marginBottom: 12 }]}>All your friends are already here, or you haven’t added any yet. Add friends from a room’s members or the People page.</Text>
+        ) : (
+          inviting?.map((friend) => (
+            <View key={friend.id} style={s.member}>
+              <Avatar name={friend.name} path={friend.avatarPath} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.author}>{friend.name}</Text>
+                <Text style={type.meta}>@{friend.username}</Text>
+              </View>
+              {friend.invited ? (
+                <Text style={type.meta}>Invited</Text>
+              ) : (
+                <Pressable onPress={() => invite(friend)} disabled={sendingInvite !== null} style={s.addFriend} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Invite ${friend.name}`}>
+                  {sendingInvite === friend.id ? <ActivityIndicator size="small" color={colors.text} /> : <Text style={s.addFriendText}>Invite</Text>}
+                </Pressable>
+              )}
+            </View>
+          ))
+        )}
+      </Sheet>
     </Screen>
   );
 }

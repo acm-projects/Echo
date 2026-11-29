@@ -12,6 +12,8 @@ export type Settings = {
   autoplayNextChapter: boolean;
   dailyReminder: boolean;
   newChapters: boolean;
+  // A friend invited the reader to a book room (shown while Echo is open; the invite also waits in Community).
+  roomInvites: boolean;
   // Each kind of animation can be switched off on its own (Reduce Motion in the OS turns them all off).
   motionNavigation: boolean;
   motionOpening: boolean;
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoplayNextChapter: true,
   dailyReminder: true,
   newChapters: false,
+  roomInvites: true,
   motionNavigation: true,
   motionOpening: true,
   motionRooms: true,

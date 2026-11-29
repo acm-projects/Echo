@@ -22,7 +22,10 @@ const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const REPO_ROOT = path.resolve(SERVER_ROOT, '..');
 const TMP_ROOT = path.join(SERVER_ROOT, 'tmp');
 const MODEL_ROOT = path.join(REPO_ROOT, 'workers', 'indextts');
-const PYTHON = path.join(MODEL_ROOT, '.venv', 'bin', 'python');
+// uv puts the environment's Python in .venv/bin on macOS and Linux, and in .venv\Scripts on Windows.
+const PYTHON = process.platform === 'win32'
+  ? path.join(MODEL_ROOT, '.venv', 'Scripts', 'python.exe')
+  : path.join(MODEL_ROOT, '.venv', 'bin', 'python');
 const WORKER = path.join(REPO_ROOT, 'workers', 'reader', 'reader.py');
 const MODEL_OUTPUTS = path.join(MODEL_ROOT, 'outputs');
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg';

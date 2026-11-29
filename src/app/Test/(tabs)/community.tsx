@@ -33,6 +33,9 @@ import {
   type Room,
 } from '../../../data/community';
 import { notify } from '../../../../lib/notify';
+import { Avatar } from '../../../components/Avatar';
+import { declineRoomInvite, getRoomInvites, type RoomInvite } from '../../../data/invites';
+import { joinFromInvite } from '../../../data/inviteAlerts';
 
 type CommunityTab = 'Book Rooms' | 'Following';
 
@@ -313,6 +316,8 @@ function BookRooms() {
 
   return (
     <View>
+      <Invites />
+
       <View style={s.sectionHeader}>
         <View style={{ flex: 1 }}>
           <Text style={s.sectionTitle}>Your Book Rooms</Text>
@@ -585,6 +590,62 @@ function BookRooms() {
   );
 }
 
+// Invites from friends, until they're joined or declined. Hidden when there are none (or they can't be loaded).
+function Invites() {
+  const { data, reload } = useLoad(getRoomInvites);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [gone, setGone] = useState<string[]>([]);
+  const invites = (data ?? []).filter((invite) => !gone.includes(invite.id));
+  if (!invites.length) return null;
+
+  const respond = async (invite: RoomInvite, join: boolean) => {
+    if (busy) return;
+    setBusy(invite.id);
+    try {
+      if (join) await joinFromInvite(invite.id, invite.roomName);
+      else await declineRoomInvite(invite.id);
+      setGone((ids) => [...ids, invite.id]);
+      reload();
+    } catch (e) {
+      notify(join ? 'Couldn’t join the room' : 'Couldn’t decline', e instanceof Error ? e.message : 'Try again in a moment.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <View>
+      <View style={s.sectionHeader}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.sectionTitle}>Invites</Text>
+          <Text style={s.sectionSubtitle}>Friends asking you into their book rooms</Text>
+        </View>
+      </View>
+      <View style={s.rooms}>
+        {invites.map((invite) => (
+          <View key={invite.id} style={s.inviteCard}>
+            <View style={s.inviteTop}>
+              <Avatar name={invite.inviterName} path={invite.inviterAvatar} size={40} />
+              <View style={{ flex: 1 }}>
+                <Text style={s.inviteText}><Text style={s.inviteName}>{invite.inviterName}</Text> invited you to <Text style={s.inviteName}>{invite.roomName}</Text></Text>
+                <Text style={s.roomReaders} numberOfLines={1}>{invite.roomName === invite.bookTitle ? '' : `${invite.bookTitle} · `}{ago(invite.createdAt)} ago</Text>
+              </View>
+            </View>
+            <View style={s.inviteActions}>
+              <Pressable onPress={() => respond(invite, false)} disabled={busy !== null} style={[s.codeJoin, { flex: 1 }]} accessibilityRole="button" accessibilityLabel={`Decline the invite to ${invite.roomName}`}>
+                <Text style={s.codeJoinText}>Decline</Text>
+              </Pressable>
+              <Pressable onPress={() => respond(invite, true)} disabled={busy !== null} style={[s.newButton, s.inviteJoin]} accessibilityRole="button" accessibilityLabel={`Join ${invite.roomName}`}>
+                {busy === invite.id ? <ActivityIndicator size="small" color="#2A1258" /> : <Text style={s.newButtonText}>Join room</Text>}
+              </Pressable>
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function Following() {
   const { data, error, reload } = useLoad(getFollowingFeed);
 
@@ -778,6 +839,12 @@ function ActivityCard({ item }: { item: Activity }) {
 }
 
 const s = StyleSheet.create({
+  inviteCard: { gap: 14, padding: 14, borderRadius: 12, backgroundColor: colors.card, borderWidth: 1, borderColor: 'rgba(227,195,245,0.35)' },
+  inviteTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  inviteText: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.text },
+  inviteName: { fontFamily: fonts.sansBold },
+  inviteActions: { flexDirection: 'row', gap: 10 },
+  inviteJoin: { flex: 1, height: 36, justifyContent: 'center' },
   content: {
     padding: 20,
     paddingBottom: 150,

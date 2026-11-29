@@ -8,6 +8,7 @@ import { useEffect } from "react";
 import { BatTransition } from "../components/night/BatTransition";
 import { loadSettings } from "../data/settings";
 import { syncBedtimeReminder } from "../data/notifications";
+import { useInviteAlerts } from "../data/inviteAlerts";
 import { colors, fonts } from "../../theme";
 
 // A screen that throws while rendering lands here instead of closing the app. The message is shown so it can be
@@ -64,6 +65,8 @@ export default function RootLayout() {
   useEffect(() => {
     loadSettings().then((settings) => syncBedtimeReminder(settings.dailyReminder)).catch(() => {});
   }, []);
+  // Book room invites from friends become notifications while the app runs (and a tap joins the room).
+  useInviteAlerts();
   if (!loaded && !error) return null;
 
   // Screens cross-fade while the bat swoops over the change (BatTransition), instead of sliding like a stock app.
