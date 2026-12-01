@@ -2,7 +2,7 @@ import Fastify, { type FastifyReply } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, writeFile, access, readdir, stat, rm } from 'node:fs/promises';
+import { mkdir, writeFile, access, readdir, stat, rm, readFile } from 'node:fs/promises';
 import { hostname, networkInterfaces } from 'node:os';
 import { createReadStream, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -1661,16 +1661,18 @@ app.post('/api/demo/shelf-copy', async (request, reply) => {
     if (!titles || titles.some(isDemoTitle)) return { created: false };
     const template = await loadJob(DEMO_BOOK_ID);
     if (!template?.chapters.length) return { created: false };
-    const source = await readText(template.sourceKey).catch(() => undefined);
-    if (!source) return { created: false };
+    // The template's source is copied byte for byte with its own extension (a PDF stays a PDF, so the copy gets its cover).
+    const sourcePath = await localCopy(template.sourceKey).catch(() => undefined);
+    const source = sourcePath ? await readFile(sourcePath).catch(() => undefined) : undefined;
+    if (!source?.length) return { created: false };
     const jobId = randomUUID();
     const title = DEMO_TITLE;
     const state: JobState = {
       jobId, userId: who.id, testId: who.testId, signedIn: true, server: SERVER_NAME,
-      sourceKey: `${bookFolder(jobId)}/source.txt`, title, characterVoices: true, status: 'processing',
+      sourceKey: `${bookFolder(jobId)}/source${path.extname(template.sourceKey) || '.txt'}`, title, characterVoices: true, status: 'processing',
       chapters: [], voices: {}, segments: {}, narrated: {}, demoOf: DEMO_BOOK_ID,
     };
-    await runDemoBook(state, Buffer.from(source), true);
+    await runDemoBook(state, source, true);
     const created = state.status === 'done';
     app.log.info({ jobId, userId: who.id, created }, 'Demo book added to a shelf');
     return { created, bookId: created ? jobId : undefined };
