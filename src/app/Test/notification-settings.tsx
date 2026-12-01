@@ -14,7 +14,8 @@ export default function NotificationSettings() {
       <ScrollView contentContainerStyle={settingsPage} showsVerticalScrollIndicator={false}>
         <Group title="Remind me about" icon="notifications-outline">
           <Toggle label="Bedtime story reminder" hint="A gentle nudge at 8:30 pm to keep your streak going." value={settings.dailyReminder} onChange={(v) => { update('dailyReminder', v); void syncBedtimeReminder(v); }} />
-          <Toggle label="A new chapter is ready" hint="When a book you're making finishes another chapter." value={settings.newChapters} onChange={(v) => update('newChapters', v)} last />
+          <Toggle label="A new chapter is ready" hint="When a book you're making finishes another chapter." value={settings.newChapters} onChange={(v) => update('newChapters', v)} />
+          <Toggle label="Book room invites" hint="When a friend invites you to a book room. Invites also wait in Community." value={settings.roomInvites} onChange={(v) => update('roomInvites', v)} last />
         </Group>
       </ScrollView>
     </Screen>

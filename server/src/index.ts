@@ -22,7 +22,10 @@ const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const REPO_ROOT = path.resolve(SERVER_ROOT, '..');
 const TMP_ROOT = path.join(SERVER_ROOT, 'tmp');
 const MODEL_ROOT = path.join(REPO_ROOT, 'workers', 'indextts');
-const PYTHON = path.join(MODEL_ROOT, '.venv', 'bin', 'python');
+// uv puts the environment's Python in .venv/bin on macOS and Linux, and in .venv\Scripts on Windows.
+const PYTHON = process.platform === 'win32'
+  ? path.join(MODEL_ROOT, '.venv', 'Scripts', 'python.exe')
+  : path.join(MODEL_ROOT, '.venv', 'bin', 'python');
 const WORKER = path.join(REPO_ROOT, 'workers', 'reader', 'reader.py');
 const MODEL_OUTPUTS = path.join(MODEL_ROOT, 'outputs');
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg';
@@ -712,6 +715,79 @@ function runProcess(command: string, args: string[]) {
   });
 }
 
+// IndexTTS makes its own pauses inside a line, and after a comma it often goes quiet for about a second. It has no
+// setting for that, so capCommaPauses shortens comma pauses longer than MAX_COMMA_PAUSE_SECONDS to exactly that,
+// cutting from the middle so the ends of the words around it are untouched. Pauses after a full stop, question mark,
+// semicolon, colon or dash keep their length.
+//
+// The audio doesn't say which pause belongs to which mark, so each pause is placed by how far through the speech it
+// falls (silence left out), and matched to the punctuation mark at the same point in the text (by letters before it).
+const MAX_COMMA_PAUSE_SECONDS = Number(process.env.PAUSE_MAX ?? 0.5);
+const PAUSE_NOISE_FLOOR = '-40dB';
+// Gaps shorter than this count as speech when working out how far through the line a pause is.
+const MIN_GAP_SECONDS = 0.15;
+// A pause further than this (as a share of the line) from every punctuation mark isn't at one, and is left alone.
+const PAUSE_MATCH_TOLERANCE = 0.12;
+// The places a reader pauses mid-line: a punctuation mark followed by a space (with any closing quote or bracket),
+// or a dash, which often has no spaces round it.
+const BREAK_MARK = /([,;:.!?…]+)["'”’)\]]*(?=\s)|[—–]+|\s-+\s/gu;
+const LETTER = /[\p{L}\p{N}]/gu;
+
+function commaBreaks(text: string) {
+  const total = text.match(LETTER)?.length ?? 0;
+  if (!total) return [];
+  return [...text.matchAll(BREAK_MARK)].map((match) => ({
+    at: (text.slice(0, match.index).match(LETTER)?.length ?? 0) / total,
+    comma: match[1] === ',',
+  }));
+}
+
+/** Writes a copy of the line with its long comma pauses shortened and returns its path, or the original path when
+ * there's nothing to shorten. The caller deletes the copy. */
+async function capCommaPauses(filePath: string, text: string, maxSeconds = MAX_COMMA_PAUSE_SECONDS) {
+  if (!(maxSeconds > 0)) return filePath;
+  const breaks = commaBreaks(text);
+  if (!breaks.some((mark) => mark.comma)) return filePath;
+  const report = await runProcess(FFMPEG, ['-hide_banner', '-nostats', '-i', filePath, '-af', `silencedetect=noise=${PAUSE_NOISE_FLOOR}:d=${MIN_GAP_SECONDS}`, '-f', 'null', '-']);
+  const length = report.match(/Duration: (\d+):(\d+):([\d.]+)/);
+  if (!length) return filePath;
+  const duration = Number(length[1]) * 3600 + Number(length[2]) * 60 + Number(length[3]);
+  const starts = [...report.matchAll(/silence_start: (-?[\d.]+)/g)].map((match) => Math.max(0, Number(match[1])));
+  const ends = [...report.matchAll(/silence_end: ([\d.]+)/g)].map((match) => Number(match[1]));
+  const gaps = starts.map((start, index) => ({ start, end: Math.min(ends[index] ?? duration, duration) }));
+  const speech = duration - gaps.reduce((sum, gap) => sum + (gap.end - gap.start), 0);
+  if (speech <= 0) return filePath;
+
+  const cuts: Array<{ from: number; to: number }> = [];
+  let silentBefore = 0;
+  for (const gap of gaps) {
+    const inside = gap.start > 0.02 && gap.end < duration - 0.02;
+    if (inside && gap.end - gap.start > maxSeconds) {
+      const at = (gap.start - silentBefore) / speech;
+      const nearest = breaks.reduce((best, mark) => (Math.abs(mark.at - at) < Math.abs(best.at - at) ? mark : best));
+      if (nearest.comma && Math.abs(nearest.at - at) <= PAUSE_MATCH_TOLERANCE) {
+        cuts.push({ from: gap.start + maxSeconds / 2, to: gap.end - maxSeconds / 2 });
+      }
+    }
+    silentBefore += gap.end - gap.start;
+  }
+  if (!cuts.length) return filePath;
+
+  const keep: Array<[number, number | undefined]> = [];
+  let at = 0;
+  for (const { from, to } of cuts) {
+    keep.push([at, from]);
+    at = to;
+  }
+  keep.push([at, undefined]);
+  const parts = keep.map(([from, to], index) => `[0:a]atrim=start=${from.toFixed(4)}${to === undefined ? '' : `:end=${to.toFixed(4)}`},asetpts=PTS-STARTPTS[p${index}]`);
+  const filter = `${parts.join(';')};${keep.map((_, index) => `[p${index}]`).join('')}concat=n=${keep.length}:v=0:a=1[out]`;
+  const outputPath = path.join(TMP_ROOT, `paced-${randomUUID()}.wav`);
+  await mkdir(TMP_ROOT, { recursive: true });
+  await runProcess(FFMPEG, ['-y', '-i', filePath, '-filter_complex', filter, '-map', '[out]', outputPath]);
+  return outputPath;
+}
+
 async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>) {
   const results = new Array<R>(items.length);
   let next = 0;
@@ -748,7 +824,7 @@ async function measureLoudness(filePath: string) {
 // then the whole book gets one linear gain so the final file lands on -16 LUFS.
 // gainOffsetDb shifts a segment's target away from -16 LUFS (e.g. -10 dB for a whisper); pauseAfterSec is the silence
 // before the next segment (see pauseAfter).
-async function stitchSegments(jobId: string, segments: Array<{ path: string; gainOffsetDb: number; pauseAfterSec: number }>) {
+async function stitchSegments(jobId: string, segments: Array<{ path: string; text: string; gainOffsetDb: number; pauseAfterSec: number }>) {
   if (!segments.length) throw new Error('Cannot stitch an empty segment list.');
 
   const workDir = path.join(TMP_ROOT, `${jobId}-segments`);
@@ -768,7 +844,9 @@ async function stitchSegments(jobId: string, segments: Array<{ path: string; gai
       return silencePath;
     };
 
-    const leveledPaths = await mapWithConcurrency(segments, 4, async ({ path: segmentPath, gainOffsetDb }, index) => {
+    const leveledPaths = await mapWithConcurrency(segments, 4, async ({ path: originalPath, text, gainOffsetDb }, index) => {
+      // Long comma pauses are shortened first, on a copy (the model's own file is reused if the chapter is redone).
+      const segmentPath = await capCommaPauses(originalPath, text);
       const measured = Number((await measureLoudness(segmentPath)).input_i);
       // Clips too short or quiet to measure (under ~400ms) keep their original level, plus the delivery offset.
       const gain = Number.isFinite(measured) && measured > -70 ? Math.max(-20, Math.min(20, TARGET_LUFS + gainOffsetDb - measured)) : gainOffsetDb;
@@ -778,6 +856,7 @@ async function stitchSegments(jobId: string, segments: Array<{ path: string; gai
         '-af', `aresample=${SAMPLE_RATE},${TRIM_EDGES},volume=${gain.toFixed(2)}dB,alimiter=limit=0.84:level=0`,
         ...PCM_ARGS, leveledPath,
       ]);
+      if (segmentPath !== originalPath) await rm(segmentPath, { force: true });
       return leveledPath;
     });
 
@@ -1317,6 +1396,7 @@ async function runBook(state: JobState, sourceBuffer?: Buffer): Promise<void> {
         stage('Mixing the audio');
         const { wavPath, mp3Path, startsSec } = await stitchSegments(`${jobId}-${chapter.index}`, outputSegments.map((segment) => ({
           path: segment.outputPath,
+          text: segment.text,
           gainOffsetDb: DELIVERY_GAIN_DB[segment.delivery],
           pauseAfterSec: pauseAfter(segment.text, segment.kind),
         })));
@@ -2317,6 +2397,8 @@ if (await access(PLAYGROUND_ROUTES).then(() => true, () => false)) {
     // The signed-in reader's Voice Studio voices, so the playground can test the voices the app actually uses.
     studioVoices: async (request: { headers: Record<string, string | string[] | undefined> }) => (await myVoices(await requester(request))).voices,
     localCopy, isClonedVoice, cloneEmotion, pacingFor, REPO_ROOT,
+    capPauses: capCommaPauses,
+    mediaLink: async (key: string) => { const source = await playbackSource(key); return source && 'url' in source ? source.url : undefined; },
   });
 }
 // --- End local voice playground -----------------------------------------------------------

@@ -2,8 +2,8 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { currentSettings } from './settings';
 
-// Local notifications, scheduled on the device: the bedtime reminder (Notifications > Bedtime story reminder) and a
-// note when a new chapter finishes (… > A new book finishes processing). The web build has no notifications, so everything here is skipped there.
+// Local notifications, scheduled on the device: the bedtime reminder (Notifications > Bedtime story reminder), a
+// note when a new chapter finishes (… > A new book finishes processing), and book room invites from friends. The web build has no notifications, so everything here is skipped there.
 
 const REMINDER_ID = 'echo-bedtime-reminder';
 const REMINDER_HOUR = 20;
@@ -63,6 +63,25 @@ export async function notifyChapterReady(bookId: string, chapterIndex: number, b
     });
   } catch (error) {
     console.warn(`Could not send the chapter notification: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+/** "<Friend> invited you to <room>". Tapping it joins the room (see data/inviteAlerts.ts). */
+export async function notifyRoomInvite(invite: { id: string; roomId: string; roomName: string; inviterName: string }) {
+  if (Platform.OS === 'web' || !currentSettings().roomInvites) return;
+  try {
+    if (!(await allowed())) return;
+    await prepare();
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `${invite.inviterName} invited you to a book room`,
+        body: `Tap to join “${invite.roomName}”.`,
+        data: { kind: 'room-invite', inviteId: invite.id, roomId: invite.roomId, roomName: invite.roomName },
+      },
+      trigger: Platform.OS === 'android' ? { channelId: ANDROID_CHANNEL } : null,
+    });
+  } catch (error) {
+    console.warn(`Could not send the invite notification: ${error instanceof Error ? error.message : error}`);
   }
 }
 
