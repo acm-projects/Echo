@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Jacket } from './Jacket';
 import { mediaUrl } from '../data/voiceServer';
+import { bundledCovers } from '../data/bundledCovers';
 import { radius } from '../../theme';
 
 type BookCoverProps = {
@@ -31,6 +32,8 @@ export function BookCover({
 }: BookCoverProps) {
   const [coverUrl, setCoverUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // The sample books' covers ship with the app; every other cover is fetched from the voice server.
+  const bundled = coverPath ? bundledCovers[coverPath] : undefined;
 
   useEffect(() => {
     let active = true;
@@ -38,7 +41,7 @@ export function BookCover({
     setCoverUrl(null);
     setFailed(false);
 
-    if (coverPath) {
+    if (coverPath && !bundled) {
       mediaUrl(coverPath)
         .then((url) => {
           if (active) setCoverUrl(url);
@@ -51,14 +54,16 @@ export function BookCover({
     return () => {
       active = false;
     };
-  }, [coverPath]);
+  }, [coverPath, bundled]);
 
   const height = width * 1.42;
   const compact = width < 110;
   const isCustomCover = coverPath?.includes('cover-custom-') ?? false;
-  const isPdfCover = coverPath?.includes('cover-original.png') ?? false;
+  // Bundled covers are printed covers too, so they get the same hardcover frame as a PDF's first page.
+  const isPdfCover = Boolean(bundled) || (coverPath?.includes('cover-original.png') ?? false);
+  const source = bundled ?? (coverUrl ? { uri: coverUrl } : null);
 
-  if (!coverUrl || failed) {
+  if (!source || failed) {
     return (
       <Jacket
         title={title}
@@ -97,7 +102,7 @@ export function BookCover({
             ]}
           >
             <Image
-              source={{ uri: coverUrl }}
+              source={source}
               style={styles.image}
               resizeMode="contain"
               onError={() => setFailed(true)}
@@ -123,7 +128,7 @@ export function BookCover({
       ]}
     >
       <Image
-        source={{ uri: coverUrl }}
+        source={source}
         style={styles.image}
         resizeMode="contain"
         onError={() => setFailed(true)}

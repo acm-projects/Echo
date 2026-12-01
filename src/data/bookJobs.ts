@@ -2,6 +2,7 @@ import type { DocumentPickerAsset } from 'expo-document-picker';
 
 import { VOICE_SERVER_URL, voiceServerHeaders } from './voiceServer';
 import type { CastMember } from './narrators';
+import { keepUploadVisible } from './tucked';
 
 export type BookJobChapter = { index: number; title: string; status: 'queued' | 'processing' | 'ready' | 'failed'; durationMs?: number; error?: string };
 
@@ -45,6 +46,8 @@ export async function processBook(file: DocumentPickerAsset, onUpdate: (job: Boo
   }
   const headers = await voiceServerHeaders();
   let job = await readJson<BookJob>(await fetch(`${VOICE_SERVER_URL}/api/books/process`, { method: 'POST', body: form, headers }));
+  // An upload stays on the shelf even while the demo book is hidden (data/tucked.ts), so the demo's copy appears.
+  await keepUploadVisible(job.jobId);
   onUpdate(job);
   while (job.status === 'processing') {
     await new Promise((resolve) => setTimeout(resolve, job.pollMs ?? POLL_INTERVAL_MS));

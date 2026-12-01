@@ -331,6 +331,9 @@ narration:
 - **Uploading a file titled like it** ("Harry Potter", "harry_potter.pdf", "Harry Potter (1).epub", and so on: case,
   punctuation, a leading "The" and the file extension don't matter) runs through every stage a real book shows, Meet
   the cast included, but copies the template's voices and audio instead of narrating. It takes seconds.
+  From upload to playable is about 8–10 seconds plus however long you spend on Meet the cast: each chapter's
+  narration counter runs for 2 seconds however long the chapter is. To change the pacing, edit `DEMO_STAGE_MS`,
+  `DEMO_VOICE_MS` and `DEMO_NARRATION_MS` in `server/src/index.ts` and restart the server.
 - **If the template can't be read,** no shelf copies are made and an upload is narrated for real. Check the server log
   for `Demo template unavailable` before presenting.
 
@@ -353,10 +356,11 @@ taps put it back.
 
 | Switch | How | What it does |
 | --- | --- | --- |
-| **Demo book** | Five quick taps on the line *"Questions from fellow night listeners."* | Hides or shows the Harry Potter copies on your shelf (and any old Night Ferry copies). It hides the copies that exist when you switch it on, so one uploaded during the demo still appears |
+| **Demo book** | Five quick taps on the line *"Questions from fellow night listeners."* | Hides or shows every Harry Potter copy on your shelf (and any old Night Ferry copies), including the automatic shelf copy whenever it's made. A copy you upload on that device while it's hidden still appears, so the demo's upload shows |
 | **Demo narrator** | Five quick taps on the question *"Can I change the narrator's voice?"* (the 4th one; it opens and closes as you tap, which is normal) | Hides or shows the "Narrator" voice (British, male, confident) and turns the failsafe on or off |
 
-On the presenter account, both start out hidden.
+On the presenter account, both start out hidden on any device or browser where they haven't been flipped, including
+the kiosk browser. Nothing to do before presenting except check Voice Studio and the shelf.
 
 **Narrator failsafe.** While the demo narrator is hidden, tapping **Create** in Voice Studio starts a timer. If the new
 voice isn't ready in time, the studio stops waiting, clears the form and shows "Narrator" as if it had just been made.
@@ -367,7 +371,7 @@ doesn't change. After it fires, the timer is off and voices work as normal until
 - **Before presenting:** make sure "Narrator" isn't your selected narrator.
 - **Reset after a dry run:** hide the narrator again. If a Harry Potter copy was uploaded, flip the book switch twice
   (five taps, wait a moment, five taps). The first flip shows every copy and the second hides all of them, including
-  the new one.
+  the one you uploaded.
 
 ---
 

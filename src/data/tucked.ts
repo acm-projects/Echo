@@ -1,54 +1,105 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Presentation helper: a hidden switch (five quick taps on Help & support's intro line) that keeps the demo book off this
-// device's lists of the reader's books, so a fresh upload of it can be shown. It hides the copies that exist when it's
-// switched on, so the one made during the demo still appears. Nothing on screen shows the switch's state.
+// device's lists of the reader's books, so a fresh upload of it can be shown. While it's on, every copy of the demo
+// book is hidden, the server's automatic shelf copy included, whenever it was made, except the ones uploaded on this
+// device since the switch went on: the copy made during the demo still appears. Switching it off and on again hides
+// those too. Nothing on screen shows the switch's state.
 //
-// Kept on this device only, per account. With nothing saved yet, the presenter's account (DEMO_OWNER, which holds the
-// demo's master copy) starts hidden and every other account starts shown.
+// Kept on this device only, per account. With nothing saved yet, the presenter's account (DEMO_OWNER) starts hidden and
+// every other account starts shown.
 
 const DEMO_OWNER = '0ba503d8-5db1-4a86-9f8d-de2550389ba0';
 // The demo book (Harry Potter), plus The Night Ferry, the demo book before it, so its old copies stay hidden too.
 const DEMO_TITLES = ['harry potter', 'night ferry'];
 const keyFor = (userId: string) => `echo.shelf.tucked.${userId}`;
-const titleKey = (title: string) => title.toLowerCase().replace(/\s*\(\d+\)$/, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the /, '');
+const titleKey = (title: string) => title.toLowerCase().replace(/\.(pdf|epub|txt|md)$/, '').replace(/\s*\(\d+\)$/, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the /, '');
 const demoCopies = (books: Array<{ id: string; title: string }>) => books.filter((book) => DEMO_TITLES.includes(titleKey(book.title))).map((book) => book.id);
 
-// Saved state per account: the hidden book ids (an empty list means shown on purpose).
-const cache = new Map<string, Set<string>>();
+// hidden: whether the switch is on. shown: demo copies uploaded on this device while it was on, which stay visible.
+type Tucked = { hidden: boolean; shown: string[] };
+const cache = new Map<string, Tucked>();
 
-async function save(userId: string, ids: string[]) {
-  cache.set(userId, new Set(ids));
-  await AsyncStorage.setItem(keyFor(userId), JSON.stringify(ids)).catch(() => {});
-}
-
-/** The ids hidden for this account, given its full list of books (used to apply the default the first time). */
-export async function tuckedBookIds(userId: string, books: Array<{ id: string; title: string }>): Promise<Set<string>> {
+async function load(userId: string): Promise<Tucked> {
   const cached = cache.get(userId);
   if (cached) return cached;
-  let saved: string[] | null = null;
+  let state: Tucked = { hidden: userId === DEMO_OWNER, shown: [] };
   try {
     const raw = await AsyncStorage.getItem(keyFor(userId));
-    saved = raw ? (JSON.parse(raw) as string[]) : null;
+    const saved = raw ? (JSON.parse(raw) as unknown) : null;
+    // Saved by the older version as the list of hidden book ids: any ids meant on, an empty list meant off.
+    if (Array.isArray(saved)) state = { hidden: saved.length > 0, shown: [] };
+    else if (saved && typeof saved === 'object') {
+      const value = saved as Partial<Tucked>;
+      state = { hidden: Boolean(value.hidden), shown: Array.isArray(value.shown) ? value.shown : [] };
+    }
   } catch {
-    saved = null;
+    // Unreadable storage: keep the default.
   }
-  if (saved) {
-    cache.set(userId, new Set(saved));
-    return cache.get(userId)!;
-  }
-  // First time on this device: hidden for the presenter, shown for everyone else.
-  if (userId === DEMO_OWNER) await save(userId, demoCopies(books));
-  else cache.set(userId, new Set());
-  return cache.get(userId)!;
+  cache.set(userId, state);
+  return state;
 }
 
-/** Hides this account's current demo-book copies, or shows them again. Returns whether they're hidden now. */
-export async function toggleTucked(userId: string, books: Array<{ id: string; title: string }>) {
-  const hidden = await tuckedBookIds(userId, books);
-  const next = hidden.size ? [] : demoCopies(books);
-  await save(userId, next);
-  return next.length > 0;
+async function save(userId: string, state: Tucked) {
+  cache.set(userId, state);
+  await AsyncStorage.setItem(keyFor(userId), JSON.stringify(state)).catch(() => {});
+}
+
+/** The ids hidden for this account, given its full list of books. */
+export async function tuckedBookIds(userId: string, books: Array<{ id: string; title: string }>): Promise<Set<string>> {
+  const { hidden, shown } = await load(userId);
+  if (!hidden) return new Set();
+  return new Set(demoCopies(books).filter((id) => !shown.includes(id)));
+}
+
+/** Hides every copy of the demo book, or shows them again. Returns whether they're hidden now. */
+export async function toggleTucked(userId: string, _books?: Array<{ id: string; title: string }>) {
+  const { hidden } = await load(userId);
+  await save(userId, { hidden: !hidden, shown: [] });
+  return !hidden;
+}
+
+/** A book was just uploaded on this device: it stays visible whatever the switch or the cover rule below says. */
+export async function keepUploadVisible(bookId: string) {
+  const userId = await signedInUserId().catch(() => null);
+  if (!userId) return;
+  const uploads = await loadUploads(userId);
+  if (!uploads.has(bookId)) {
+    uploads.add(bookId);
+    await AsyncStorage.setItem(uploadsKeyFor(userId), JSON.stringify([...uploads].slice(-200))).catch(() => {});
+  }
+  const state = await load(userId);
+  if (state.hidden && !state.shown.includes(bookId)) await save(userId, { hidden: true, shown: [...state.shown, bookId] });
+}
+
+// ---- books without a cover (demo branch) ---------------------------------------------------------------------------
+// Old test uploads have no cover, so they're kept off every list of the reader's books for the presentation. A book
+// uploaded on this device is always shown, cover or not: a PDF's cover takes a moment to appear, and a TXT or EPUB
+// never gets one. Unlike the switch above, this isn't something to flip; delete these lines to show them again.
+
+const uploadsKeyFor = (userId: string) => `echo.shelf.uploads.${userId}`;
+const uploadsCache = new Map<string, Set<string>>();
+
+async function loadUploads(userId: string) {
+  const cached = uploadsCache.get(userId);
+  if (cached) return cached;
+  let ids: string[] = [];
+  try {
+    const raw = await AsyncStorage.getItem(uploadsKeyFor(userId));
+    const saved = raw ? (JSON.parse(raw) as unknown) : null;
+    if (Array.isArray(saved)) ids = saved.filter((id): id is string => typeof id === 'string');
+  } catch {
+    // Unreadable storage: nothing remembered.
+  }
+  const set = new Set(ids);
+  uploadsCache.set(userId, set);
+  return set;
+}
+
+/** The ids of this account's books that have no cover and weren't uploaded on this device. */
+export async function coverlessBookIds(userId: string, books: Array<{ id: string; cover_image_path?: string | null }>) {
+  const uploads = await loadUploads(userId);
+  return new Set(books.filter((book) => !book.cover_image_path && !uploads.has(book.id)).map((book) => book.id));
 }
 
 // ---- the demo narrator ---------------------------------------------------------------------------------------------

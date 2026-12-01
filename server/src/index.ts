@@ -1501,9 +1501,14 @@ const DEMO_TITLE = process.env.ECHO_DEMO_TITLE?.trim() || 'Harry Potter';
 const titleKey = (title: string) => title.toLowerCase().replace(/\.(pdf|epub|txt|md)$/, '').replace(/\s*\(\d+\)$/, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the /, '');
 const DEMO_TITLE_KEY = titleKey(DEMO_TITLE);
 const isDemoTitle = (title: string) => titleKey(title) === DEMO_TITLE_KEY;
-// Short pauses between stages: fast, but each stage is on screen long enough to read.
-const DEMO_STAGE_MS = 650;
-const DEMO_LINE_MS = 280;
+// Demo pacing, kept short for a timed presentation (about 8–10 s from upload to playable, plus the cast review).
+// Each stage stays on screen just long enough to read. The app polls every 300 ms.
+const DEMO_STAGE_MS = 400;
+// Per voice while "Designing character voices" (on top of copying its recording).
+const DEMO_VOICE_MS = 150;
+// Narration of one chapter takes this long however many lines it has: the line counter jumps ahead to fit.
+const DEMO_NARRATION_MS = 2000;
+const DEMO_TICK_MS = 150;
 const demoPause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // instant: the shelf copy every reader gets (no pauses, no cast review); otherwise the staged demo upload.
@@ -1571,7 +1576,7 @@ async function runDemoBook(state: JobState, sourceBuffer?: Buffer, instant = fal
           ? { voiceId: voice.voiceId, referenceKey: key, samplePath: key, source: 'narrator', label: voice.label ?? 'Story narrator' }
           : { voiceId: voice.voiceId, referenceKey: key, samplePath: key, source: 'designed' };
         if (name !== 'Narrator') state.designedVoices![name] = state.voices[name];
-        await wait(DEMO_STAGE_MS);
+        await wait(DEMO_VOICE_MS);
       }
       const roster = state.roster;
       await record('cast', () => setBookCast(jobId, roster.characters.map((character) => ({ ...character, voiceId: state.voices[character.name]?.voiceId, voiceSamplePath: state.voices[character.name]?.samplePath }))));
@@ -1598,10 +1603,11 @@ async function runDemoBook(state: JobState, sourceBuffer?: Buffer, instant = fal
       stage('Splitting scenes');
       await wait(DEMO_STAGE_MS);
       const lines = Math.max(1, mergeSegments(state.segments[chapter.index] ?? []).length);
-      for (let line = 1; line <= lines; line += 1) {
+      const ticks = Math.max(1, Math.min(lines, Math.round(DEMO_NARRATION_MS / DEMO_TICK_MS)));
+      for (let tick = 1; tick <= ticks; tick += 1) {
         check();
-        stage(`Narrating (${line}/${lines})`);
-        await wait(DEMO_LINE_MS);
+        stage(`Narrating (${Math.round((tick * lines) / ticks)}/${lines})`);
+        await wait(DEMO_TICK_MS);
       }
       stage('Mixing the audio');
       await wait(DEMO_STAGE_MS / 2);
