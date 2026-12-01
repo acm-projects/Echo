@@ -326,7 +326,7 @@ async function generateVoicePreview(input: z.infer<typeof requestSchema>) {
 // Prompted voice design is only available on Gemini's default creation model (currently 3.8 Flash TTS),
 // so `voice.model` is omitted on creation; designed voices can then speak through any TTS model.
 const NARRATOR_PREVIEW_MODEL = process.env.NARRATOR_GEMINI_MODEL ?? 'gemini-3.8-flash-lite-tts';
-const NARRATOR_DAILY_LIMIT = 5;
+const NARRATOR_DAILY_LIMIT = 10;
 // Uploaded recordings cost no Gemini credit, only this machine's time to render a preview.
 const UPLOAD_DAILY_LIMIT = 10;
 const UPLOAD_MAX_BYTES = 25 * 1024 * 1024;
@@ -1487,15 +1487,19 @@ async function runBook(state: JobState, sourceBuffer?: Buffer): Promise<void> {
 }
 
 // ---- Presentation demo -------------------------------------------------------------------------------------------
-// For live demos, where a real narration takes too long to show. An upload titled like the demo book (default "The
-// Night Ferry", matched ignoring case, punctuation, a leading "The", a download's " (1)" and the file extension) runs through every stage a
+// For live demos, where a real narration takes too long to show. An upload titled like the demo book (default "Harry
+// Potter", matched ignoring case, punctuation, a leading "The", a download's " (1)" and the file extension) runs through every stage a
 // real book shows, Meet the cast included, but its voices and chapter audio are copied from a book that was already
 // narrated (ECHO_DEMO_BOOK_ID) instead of being made. The copy is the uploader's own book, so it plays, appears on
 // their shelf and deletes like any other. Cast changes are accepted and quietly kept as they were, since the audio
 // already exists. If the template can't be read, the upload is narrated for real.
-const DEMO_BOOK_ID = process.env.ECHO_DEMO_BOOK_ID?.trim() || 'af4a96ca-7202-449d-94bc-56329f395367';
+// The narrated Harry Potter book every demo copy is made from. (Before it, the demo book was The Night Ferry,
+// af4a96ca-7202-449d-94bc-56329f395367; set ECHO_DEMO_BOOK_ID and ECHO_DEMO_TITLE in .env to switch back or to another book.)
+const DEMO_BOOK_ID = process.env.ECHO_DEMO_BOOK_ID?.trim() || '477d348d-a294-4ed8-9b26-1ae5f7bfbc86';
+// The title shelf copies get, and that uploads are matched against.
+const DEMO_TITLE = process.env.ECHO_DEMO_TITLE?.trim() || 'Harry Potter';
 const titleKey = (title: string) => title.toLowerCase().replace(/\.(pdf|epub|txt|md)$/, '').replace(/\s*\(\d+\)$/, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the /, '');
-const DEMO_TITLE_KEY = titleKey(process.env.ECHO_DEMO_TITLE?.trim() || 'The Night Ferry');
+const DEMO_TITLE_KEY = titleKey(DEMO_TITLE);
 const isDemoTitle = (title: string) => titleKey(title) === DEMO_TITLE_KEY;
 // Short pauses between stages: fast, but each stage is on screen long enough to read.
 const DEMO_STAGE_MS = 650;
@@ -1660,7 +1664,7 @@ app.post('/api/demo/shelf-copy', async (request, reply) => {
     const source = await readText(template.sourceKey).catch(() => undefined);
     if (!source) return { created: false };
     const jobId = randomUUID();
-    const title = 'The Night Ferry';
+    const title = DEMO_TITLE;
     const state: JobState = {
       jobId, userId: who.id, testId: who.testId, signedIn: true, server: SERVER_NAME,
       sourceKey: `${bookFolder(jobId)}/source.txt`, title, characterVoices: true, status: 'processing',

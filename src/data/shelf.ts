@@ -3,7 +3,7 @@ import { getBookChapters, getMyBooks, getMyProgress } from './index';
 import { signedInClient } from './supabaseRows';
 import { VOICE_SERVER_URL, voiceServerHeaders } from './voiceServer';
 
-// Every reader gets their own copy of the demo book (The Night Ferry) the first time their shelf loads; the server
+// Every reader gets their own copy of the demo book (Harry Potter) the first time their shelf loads; the server
 // makes it once per account and never again after it's deleted. Asked once per account each time the app runs.
 const askedForDemo = new Map<string, Promise<void>>();
 function ensureDemoBook() {

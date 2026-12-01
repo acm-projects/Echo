@@ -30,7 +30,7 @@ export default function VoiceStudioRoute() {
   return <ClientOnly><VoiceStudio /></ClientOnly>;
 }
 
-// Where a voice is used, in words: "Narrator in The Night Ferry · Ada in Signal".
+// Where a voice is used, in words: "Narrator in Harry Potter · Ada in Signal".
 function usageLine(voice: NarratorVoice) {
   if (!voice.usedIn.length) return 'Not used in any book yet';
   return voice.usedIn.map((book) => `${book.as.join(', ')} in ${book.title}`).join(' · ');

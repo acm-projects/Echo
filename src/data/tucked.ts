@@ -8,10 +8,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 // demo's master copy) starts hidden and every other account starts shown.
 
 const DEMO_OWNER = '0ba503d8-5db1-4a86-9f8d-de2550389ba0';
-const DEMO_TITLE = 'night ferry';
+// The demo book (Harry Potter), plus The Night Ferry, the demo book before it, so its old copies stay hidden too.
+const DEMO_TITLES = ['harry potter', 'night ferry'];
 const keyFor = (userId: string) => `echo.shelf.tucked.${userId}`;
 const titleKey = (title: string) => title.toLowerCase().replace(/\s*\(\d+\)$/, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the /, '');
-const demoCopies = (books: Array<{ id: string; title: string }>) => books.filter((book) => titleKey(book.title) === DEMO_TITLE).map((book) => book.id);
+const demoCopies = (books: Array<{ id: string; title: string }>) => books.filter((book) => DEMO_TITLES.includes(titleKey(book.title))).map((book) => book.id);
 
 // Saved state per account: the hidden book ids (an empty list means shown on purpose).
 const cache = new Map<string, Set<string>>();
