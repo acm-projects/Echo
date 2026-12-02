@@ -1075,7 +1075,7 @@ function publishJob(state: JobState, patch: Partial<BookJob> = {}) {
     awaitingCast: awaitingCast(state),
     cast: state.castReady ? castOf(state) : undefined,
     error: state.error,
-    pollMs: state.demoOf ? 300 : undefined,
+    pollMs: state.demoOf ? 150 : undefined,
     ...patch,
   });
 }
@@ -1501,14 +1501,15 @@ const DEMO_TITLE = process.env.ECHO_DEMO_TITLE?.trim() || 'Harry Potter';
 const titleKey = (title: string) => title.toLowerCase().replace(/\.(pdf|epub|txt|md)$/, '').replace(/\s*\(\d+\)$/, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^the /, '');
 const DEMO_TITLE_KEY = titleKey(DEMO_TITLE);
 const isDemoTitle = (title: string) => titleKey(title) === DEMO_TITLE_KEY;
-// Demo pacing, kept short for a timed presentation (about 8–10 s from upload to playable, plus the cast review).
-// Each stage stays on screen just long enough to read. The app polls every 300 ms.
-const DEMO_STAGE_MS = 400;
-// Per voice while "Designing character voices" (on top of copying its recording).
-const DEMO_VOICE_MS = 150;
+// Demo pacing: near-instant for a timed presentation (about 2 s from upload to Meet the cast, and about 2 s from
+// approving the cast to playable). Every stage still flashes past on screen. The app polls a demo copy every 150 ms.
+const DEMO_STAGE_MS = 120;
+// How long "Reading the book with Claude" and "Designing character voices" stay on screen.
+const DEMO_READ_MS = 60;
+const DEMO_VOICE_MS = 60;
 // Narration of one chapter takes this long however many lines it has: the line counter jumps ahead to fit.
-const DEMO_NARRATION_MS = 2000;
-const DEMO_TICK_MS = 150;
+const DEMO_NARRATION_MS = 500;
+const DEMO_TICK_MS = 60;
 const demoPause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // instant: the shelf copy every reader gets (no pauses, no cast review); otherwise the staged demo upload.
@@ -1542,14 +1543,15 @@ async function runDemoBook(state: JobState, sourceBuffer?: Buffer, instant = fal
   try {
     Object.assign(state, { status: 'processing', error: undefined, server: SERVER_NAME });
     if (sourceBuffer) {
-      await putBytes(state.sourceKey, sourceBuffer);
-      await record('book', () => setBookSource({ id: jobId, userId: state.userId, title: state.title, author: state.author, sourcePath: state.sourceKey, sizeBytes: sourceBuffer.length }));
-      try {
-        const coverPath = await generatePdfCover(jobId, state.sourceKey, sourceBuffer);
-        if (coverPath) await record('cover', () => setBookCover(jobId, coverPath));
-      } catch (error) {
-        app.log.warn({ jobId, error }, 'Could not generate PDF cover');
-      }
+      // Storing the file and recording the book don't depend on each other, so they run together.
+      await Promise.all([
+        putBytes(state.sourceKey, sourceBuffer),
+        record('book', () => setBookSource({ id: jobId, userId: state.userId, title: state.title, author: state.author, sourcePath: state.sourceKey, sizeBytes: sourceBuffer.length })),
+      ]);
+      // The cover renders in the background so the demo never waits on it; it shows up a moment later.
+      void generatePdfCover(jobId, state.sourceKey, sourceBuffer)
+        .then((coverPath) => (coverPath ? record('cover', () => setBookCover(jobId, coverPath)) : undefined))
+        .catch((error: unknown) => app.log.warn({ jobId, error }, 'Could not generate PDF cover'));
     } else {
       await record('book', () => setBookProcessing(jobId));
     }
@@ -1560,27 +1562,34 @@ async function runDemoBook(state: JobState, sourceBuffer?: Buffer, instant = fal
       Object.assign(state, { characterVoices: true, reviewCast: !instant, castApproved: false, voices: {}, designedVoices: {}, narrated: {} });
       await save();
       setStage('Reading the book with Claude');
-      await wait(DEMO_STAGE_MS * 2);
+      await wait(DEMO_READ_MS);
       check();
       state.roster = structuredClone(template.roster);
       state.segments = structuredClone(template.segments);
       setStage('Designing character voices');
       // Each voice's recording is copied into this book, so its reader can play it: the template's narrator is in
       // another reader's Voice Studio, which nobody else can open.
-      for (const [name, voice] of Object.entries(template.voices)) {
-        check();
+      // The copies run in the background, all at once: the cast appears straight away and the recordings land well
+      // within a second, long before anyone can tap one to play it.
+      check();
+      const copied = Object.entries(template.voices).map(([name, voice]) => {
         const fileBase = name === 'Narrator' ? 'narrator' : (voice.voiceId ?? name).replace(/[^a-zA-Z0-9_-]/g, '_');
         const key = `${folder}/voices/${fileBase}.wav`;
-        await copyKey(voice.samplePath, key);
+        void copyKey(voice.samplePath, key).catch((error: unknown) => app.log.warn({ jobId, error, voice: name }, 'Demo voice copy failed'));
+        return { name, voice, key };
+      });
+      for (const { name, voice, key } of copied) {
         state.voices[name] = name === 'Narrator'
           ? { voiceId: voice.voiceId, referenceKey: key, samplePath: key, source: 'narrator', label: voice.label ?? 'Story narrator' }
           : { voiceId: voice.voiceId, referenceKey: key, samplePath: key, source: 'designed' };
         if (name !== 'Narrator') state.designedVoices![name] = state.voices[name];
-        await wait(DEMO_VOICE_MS);
       }
+      await wait(DEMO_VOICE_MS);
       const roster = state.roster;
-      await record('cast', () => setBookCast(jobId, roster.characters.map((character) => ({ ...character, voiceId: state.voices[character.name]?.voiceId, voiceSamplePath: state.voices[character.name]?.samplePath }))));
-      await record('chapters', () => setBookChapters(jobId, state.chapters.map(({ index, title, text }) => ({ index, title, wordCount: wordCount(text) }))));
+      await Promise.all([
+        record('cast', () => setBookCast(jobId, roster.characters.map((character) => ({ ...character, voiceId: state.voices[character.name]?.voiceId, voiceSamplePath: state.voices[character.name]?.samplePath })))),
+        record('chapters', () => setBookChapters(jobId, state.chapters.map(({ index, title, text }) => ({ index, title, wordCount: wordCount(text) })))),
+      ]);
       state.castReady = true;
       await save();
     }

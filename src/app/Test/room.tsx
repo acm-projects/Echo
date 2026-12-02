@@ -42,6 +42,7 @@ import {
   joinRoom,
   leaveRoom,
   requestFriend,
+  revealRoomPost,
   watchRoom,
   type FriendState,
   type Member,
@@ -75,6 +76,23 @@ export default function Room() {
   // Invite friends sheet: null while closed; the friends not in the room yet once open.
   const [inviting, setInviting] = useState<InvitableFriend[] | 'loading' | null>(null);
   const [sendingInvite, setSendingInvite] = useState<string | null>(null);
+  // Spoilers the reader tapped to read anyway, by post id: 'loading' while its text is fetched.
+  const [revealed, setRevealed] = useState<Record<string, string>>({});
+
+  const reveal = async (postId: string) => {
+    if (revealed[postId]) return;
+    setRevealed((current) => ({ ...current, [postId]: 'loading' }));
+    try {
+      const body = await revealRoomPost(postId);
+      setRevealed((current) => ({ ...current, [postId]: body }));
+    } catch (e) {
+      setRevealed((current) => {
+        const { [postId]: _dropped, ...rest } = current;
+        return rest;
+      });
+      notify('Couldn’t show the spoiler', (e as Error).message);
+    }
+  };
 
   const load = useCallback(() => {
     let active = true;
@@ -848,10 +866,24 @@ export default function Room() {
                   )}
                 </View>
 
-                {p.spoiler ? (
-                  <View style={s.spoiler}>
+                {p.spoiler && revealed[p.id] && revealed[p.id] !== 'loading' ? (
+                  <View style={s.revealedSpoiler}>
+                    <Text style={[type.meta, s.revealedLabel]}>
+                      CHAPTER {(p.chapterIndex ?? 0) + 1} SPOILER
+                    </Text>
+                    <Text style={s.body}>
+                      {revealed[p.id]}
+                    </Text>
+                  </View>
+                ) : p.spoiler ? (
+                  <Pressable
+                    onPress={() => void reveal(p.id)}
+                    style={({ pressed }) => [s.spoiler, pressed && { opacity: 0.7 }]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Chapter ${(p.chapterIndex ?? 0) + 1} spoiler. Tap to reveal.`}
+                  >
                     <Ionicons
-                      name="eye-off-outline"
+                      name={revealed[p.id] === 'loading' ? 'hourglass-outline' : 'eye-off-outline'}
                       size={18}
                       color={colors.dim}
                     />
@@ -864,12 +896,9 @@ export default function Room() {
                     >
                       CHAPTER{' '}
                       {(p.chapterIndex ?? 0) + 1}{' '}
-                      SPOILER ·{' '}
-                      {room.myBookId
-                        ? 'UNLOCKS WHEN YOU GET THERE'
-                        : 'ADD THE BOOK TO READ IT'}
+                      SPOILER · TAP TO REVEAL
                     </Text>
-                  </View>
+                  </Pressable>
                 ) : (
                   <Text style={s.body}>
                     {p.body}
@@ -1163,6 +1192,19 @@ const s = StyleSheet.create({
     fontSize: 15,
     lineHeight: 22,
     color: colors.text,
+  },
+
+  revealedSpoiler: {
+    gap: 6,
+    padding: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+  },
+
+  revealedLabel: {
+    color: colors.dim,
   },
 
   spoiler: {

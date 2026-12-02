@@ -826,7 +826,7 @@ function ActivityCard({ item }: { item: Activity }) {
 
           <Text style={s.spoilerLabel}>
             CHAPTER {(item.chapterIndex ?? 0) + 1} SPOILER ·
-            HIDDEN UNTIL YOU GET THERE
+            TAP TO READ IN THE ROOM
           </Text>
         </View>
       ) : (

@@ -264,7 +264,17 @@ Start Expo in production mode (faster screens than dev mode):
 npx expo start --no-dev --minify -c
 ```
 
-The kiosk version for a laptop screen (voice server, web app, then Chrome full screen):
+**One command (macOS or Windows):** from the repository folder, run
+
+```bash
+npm run demo
+```
+
+It starts the voice server and the web app, waits until the app is up, then opens Chrome full screen on the demo page.
+`Ctrl+C` in that terminal stops the server and the app. The script is `scripts/start-demo.js`; it runs exactly the
+commands below.
+
+The same thing by hand, for a laptop screen (voice server, web app, then Chrome full screen):
 
 macOS:
 
@@ -331,8 +341,9 @@ narration:
 - **Uploading a file titled like it** ("Harry Potter", "harry_potter.pdf", "Harry Potter (1).epub", and so on: case,
   punctuation, a leading "The" and the file extension don't matter) runs through every stage a real book shows, Meet
   the cast included, but copies the template's voices and audio instead of narrating. It takes seconds.
-  From upload to playable is about 8–10 seconds plus however long you spend on Meet the cast: each chapter's
-  narration counter runs for 2 seconds however long the chapter is. To change the pacing, edit `DEMO_STAGE_MS`,
+  It's near-instant: about a second from upload to Meet the cast, and about 2–3 seconds from approving the cast to
+  playable. Every stage still flashes past on screen; each chapter's narration counter runs for half a second however
+  long the chapter is. The cover appears a moment after the book does. To change the pacing, edit `DEMO_STAGE_MS`,
   `DEMO_VOICE_MS` and `DEMO_NARRATION_MS` in `server/src/index.ts` and restart the server.
 - **If the template can't be read,** no shelf copies are made and an upload is narrated for real. Check the server log
   for `Demo template unavailable` before presenting.

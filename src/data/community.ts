@@ -216,6 +216,18 @@ export async function getRoomPosts(roomId: string): Promise<RoomPost[]> {
 }
 
 /**
+ * A spoiler's text, for a reader who taps to reveal it before reaching that chapter. room_posts_visible masks it on
+ * purpose; the posts table itself is readable by anyone who can see the room (RLS), so this asks for just that one post.
+ */
+export async function revealRoomPost(postId: string): Promise<string> {
+  const { supabase } = await client();
+  const { data, error } = await supabase.from('room_posts').select('body').eq('id', postId).maybeSingle();
+  if (error) throw error;
+  if (!data?.body) throw new Error('That post isn’t there any more.');
+  return data.body;
+}
+
+/**
  * Posts to a room the reader has joined. `aboutChapter` tags the post with a 0-based chapter, which hides it from
  * readers who haven't got that far; leave it out for a general post everyone can read.
  */
