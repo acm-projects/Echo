@@ -20,6 +20,7 @@ import { getBookCast, type CastMember } from '../../data/narrators';
 import { markChaptersSeen, notifyChapterReady } from '../../data/notifications';
 import { confirm, notify } from '../../../lib/notify';
 import { mockBooks } from '../../mock/books';
+import { demoChapterStart } from '../../data/demoSettings';
 
 const CAST_COLORS = ['#FF9A7A', '#62E6F0', '#FFB45E', '#B79CFF', '#7CF2B8', '#FF6FD0', '#9CC2FF'];
 const COVER_COLORS = [['#7A2E4F', '#F08A6A'], ['#173E5C', '#4FC3D9'], ['#3E2A6B', '#B79CFF'], ['#5A3A14', '#FFB45E'], ['#1F4A3A', '#7CF2B8']] as const;
@@ -279,7 +280,7 @@ export default function BookDetailsScreen() {
     [cast, narratorOnly]
   );
 
-  const play = (chapter: DisplayChapter | undefined, startAtSec = 0) => {
+  const play = (chapter: DisplayChapter | undefined, startAtSec = 0, forceStart = false) => {
     if (!chapter || chapter.state !== 'ready') return;
 
     const queue: QueuedChapter[] = ready.flatMap((c) =>
@@ -304,6 +305,8 @@ export default function BookDetailsScreen() {
       audioPath: chapter.audioPath ?? undefined,
       durationSec: chapter.durationSec,
       startAtSec,
+      forceStart,
+      startPaused: forceStart,
       queue,
     });
 
@@ -810,7 +813,11 @@ export default function BookDetailsScreen() {
                         borderBottomWidth: 0,
                       }
                     ]}
-                    onPress={() => play(chapter)}
+                    onPress={() => {
+                      // Demo: Harry Potter's chapter 1 opens at a set moment (data/demoSettings.ts).
+                      const jump = demoChapterStart(book?.title ?? title, chapter.number, chapter.title);
+                      play(chapter, jump ?? 0, jump !== undefined);
+                    }}
                     disabled={!playable}
                     accessibilityRole="button"
                     accessibilityState={{

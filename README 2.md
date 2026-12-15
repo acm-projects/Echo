@@ -7,6 +7,11 @@ clone one from a recording, keep their place across devices, and listen together
 This guide covers setting up a new computer (macOS or Windows), downloading the narration model weights, running the
 voice server and the app, and running the demo. README.md has the project overview and the team.
 
+Start commands -
+cd server && npm start                         # voice server on :8787
+npx expo start --web --no-dev --minify         # app on :8081
+open -na "Google Chrome" --args --kiosk --user-data-dir=/tmp/echo-demo http://localhost:8081/demo.html
+
 ---
 
 ## How the pieces fit
@@ -264,17 +269,7 @@ Start Expo in production mode (faster screens than dev mode):
 npx expo start --no-dev --minify -c
 ```
 
-**One command (macOS or Windows):** from the repository folder, run
-
-```bash
-npm run demo
-```
-
-It starts the voice server and the web app, waits until the app is up, then opens Chrome full screen on the demo page.
-`Ctrl+C` in that terminal stops the server and the app. The script is `scripts/start-demo.js`; it runs exactly the
-commands below.
-
-The same thing by hand, for a laptop screen (voice server, web app, then Chrome full screen):
+The kiosk version for a laptop screen (voice server, web app, then Chrome full screen):
 
 macOS:
 
@@ -329,60 +324,28 @@ If the hotspot isn't an option, `npx expo start --tunnel` gets Expo through a ne
 each other. It needs internet, can't be combined with `--offline`, and doesn't cover the voice server, so the hotspot is
 simpler.
 
-### 4.3 The demo book: Harry Potter (demo branch only)
+### 4.3 Hidden demo switches and the narrator failsafe (demo branch only)
 
-Everything in 4.3 and 4.4 is on the `demo` branch, not `main`.
-
-The demo book is copied from a book that has already been narrated (the "template"), so it never waits on a real
-narration:
-
-- **Every reader's shelf** gets its own copy, titled "Harry Potter", the first time their shelf loads. It's made once
-  per account; an account that has ever had a book with that title (deleted ones included) doesn't get another.
-- **Uploading a file titled like it** ("Harry Potter", "harry_potter.pdf", "Harry Potter (1).epub", and so on: case,
-  punctuation, a leading "The" and the file extension don't matter) runs through every stage a real book shows, Meet
-  the cast included, but copies the template's voices and audio instead of narrating. It takes seconds.
-  It's near-instant: about a second from upload to Meet the cast, and about 2–3 seconds from approving the cast to
-  playable. Every stage still flashes past on screen; each chapter's narration counter runs for half a second however
-  long the chapter is. The cover appears a moment after the book does. To change the pacing, edit `DEMO_STAGE_MS`,
-  `DEMO_VOICE_MS` and `DEMO_NARRATION_MS` in `server/src/index.ts` and restart the server.
-- **If the template can't be read,** no shelf copies are made and an upload is narrated for real. Check the server log
-  for `Demo template unavailable` before presenting.
-
-The template is the Harry Potter book `477d348d-a294-4ed8-9b26-1ae5f7bfbc86`. Its chapter audio and `job.json` must be in
-the S3 bucket under `books/<that id>/`. To use a different narrated book, or to go back to The Night Ferry
-(`af4a96ca-7202-449d-94bc-56329f395367`), set these in `.env` and restart the server; no code changes are needed:
-
-```env
-ECHO_DEMO_BOOK_ID=<the narrated book's id>
-ECHO_DEMO_TITLE=<its title>
-```
-
-Bring your own Harry Potter file to upload during the demo. The book's text is not in the repository.
-
-### 4.4 Hidden demo switches and the narrator failsafe
-
-Both live in **Profile → Help & support**, and neither shows that it flipped; check the shelf or Voice Studio. Each is
-saved per account on that device only. They're separate, and every five quick taps (within 2 s) flip one once, so ten
-taps put it back.
+These are on the `demo` branch, not `main`. Both live in **Profile → Help & support**, and neither shows that it
+flipped; check the shelf or Voice Studio. Each is saved per account on that device only. They're separate, and every
+five quick taps (within 2 s) flip one once, so ten taps put it back.
 
 | Switch | How | What it does |
 | --- | --- | --- |
-| **Demo book** | Five quick taps on the line *"Questions from fellow night listeners."* | Hides or shows every Harry Potter copy on your shelf (and any old Night Ferry copies), including the automatic shelf copy whenever it's made. A copy you upload on that device while it's hidden still appears, so the demo's upload shows |
+| **Night Ferry** | Five quick taps on the line *"Questions from fellow night listeners."* | Hides or shows The Night Ferry on your shelf |
 | **Demo narrator** | Five quick taps on the question *"Can I change the narrator's voice?"* (the 4th one; it opens and closes as you tap, which is normal) | Hides or shows the "Narrator" voice (British, male, confident) and turns the failsafe on or off |
 
-On the presenter account, both start out hidden on any device or browser where they haven't been flipped, including
-the kiosk browser. Nothing to do before presenting except check Voice Studio and the shelf.
+On the presenter account, both start out hidden.
 
 **Narrator failsafe.** While the demo narrator is hidden, tapping **Create** in Voice Studio starts a timer. If the new
 voice isn't ready in time, the studio stops waiting, clears the form and shows "Narrator" as if it had just been made.
-The slow voice is deleted automatically when it finishes (it still counts toward the day's limit of 10). The demo book
+The slow voice is deleted automatically when it finishes (it still counts toward the day's limit). The Night Ferry
 doesn't change. After it fires, the timer is off and voices work as normal until you hide the narrator again.
 
 - **Change the time:** `NARRATOR_FAILSAFE_SECONDS` in `src/data/demoSettings.ts` (currently 32). Save and reload.
 - **Before presenting:** make sure "Narrator" isn't your selected narrator.
-- **Reset after a dry run:** hide the narrator again. If a Harry Potter copy was uploaded, flip the book switch twice
-  (five taps, wait a moment, five taps). The first flip shows every copy and the second hides all of them, including
-  the one you uploaded.
+- **Reset after a dry run:** hide the narrator again. If a Night Ferry copy was made, flip the book switch twice (five
+  taps, wait a moment, five taps).
 
 ---
 

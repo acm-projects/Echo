@@ -103,12 +103,13 @@ export async function coverlessBookIds(userId: string, books: Array<{ id: string
 }
 
 // ---- the demo narrator ---------------------------------------------------------------------------------------------
-// A ready-made voice on the presenter's account ("Narrator": British, male, confident), kept out of the voice lists
-// while hidden. If making a voice live takes longer than NARRATOR_FAILSAFE_SECONDS, it appears (armNarratorFailsafe)
-// and stays shown until its own switch hides it again (five quick taps on "Can I change the narrator's voice?" in Help & support). It's
-// separate from the book's switch: neither one changes the other.
+// A ready-made voice on the presenter's account ("Dumbledore": an elderly British man, wise, warm and gently
+// whimsical), kept out of the voice lists while hidden. If designing a voice live takes longer than
+// NARRATOR_FAILSAFE_SECONDS, or the request fails (a Gemini error, say), it appears instead (armNarratorFailsafe) and
+// stays shown until its own switch hides it again (five quick taps on "Can I change the narrator's voice?" in Help &
+// support). It's separate from the book's switch: neither one changes the other.
 
-export const DEMO_NARRATOR_VOICE = 'voice_sjfkfs08iwc8';
+export const DEMO_NARRATOR_VOICE = 'voice_3gqefpckswuv';
 const narratorKeyFor = (userId: string) => `echo.studio.tucked.${userId}`;
 const narratorCache = new Map<string, boolean>();
 
@@ -160,20 +161,43 @@ export async function withoutTuckedNarrator<T extends { voices: Array<{ id: stri
  * Call when Create is tapped. While the demo narrator is hidden, it's shown after `seconds` (from this call) unless the
  * returned cancel runs first, then `onReveal` runs. While it's shown, this does nothing.
  */
-export function armNarratorFailsafe(seconds: number, onReveal: () => void): () => void {
+export type NarratorFailsafe = {
+  /** Stops the timer (the voice finished in time, or the studio was left). */
+  disarm: () => void;
+  /** Shows the ready-made voice now, if it's still hidden (the request failed). Resolves to whether it was shown. */
+  fireNow: () => Promise<boolean>;
+};
+
+/**
+ * Arms the failsafe for one Create tap: after `seconds`, or as soon as fireNow is called, the ready-made voice is shown
+ * and onReveal runs. Does nothing while that voice is already shown.
+ */
+export function armNarratorFailsafe(seconds: number, onReveal: () => void): NarratorFailsafe {
   const startedAt = Date.now();
   let cancelled = false;
+  let fired = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  void (async () => {
-    const userId = await signedInUserId().catch(() => null);
-    if (cancelled || !userId || !(await narratorTucked(userId)) || cancelled) return;
-    timer = setTimeout(() => {
-      if (cancelled) return;
-      void setNarratorTucked(userId, false).then(() => { if (!cancelled) onReveal(); });
-    }, Math.max(0, seconds * 1000 - (Date.now() - startedAt)));
-  })();
-  return () => {
-    cancelled = true;
+  const user = signedInUserId().catch(() => null);
+  const reveal = async () => {
+    if (cancelled || fired) return false;
+    const userId = await user;
+    if (cancelled || fired || !userId || !(await narratorTucked(userId))) return false;
+    fired = true;
     if (timer) clearTimeout(timer);
+    await setNarratorTucked(userId, false);
+    if (!cancelled) onReveal();
+    return true;
+  };
+  void (async () => {
+    const userId = await user;
+    if (cancelled || !userId || !(await narratorTucked(userId)) || cancelled) return;
+    timer = setTimeout(() => { void reveal(); }, Math.max(0, seconds * 1000 - (Date.now() - startedAt)));
+  })();
+  return {
+    disarm: () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    },
+    fireNow: reveal,
   };
 }

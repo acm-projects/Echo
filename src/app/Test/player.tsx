@@ -31,6 +31,7 @@ import {
   useSleepCountdown,
 } from '../../data/playback';
 import { useSettings } from '../../data/settings';
+import { demoChapterStart } from '../../data/demoSettings';
 
 const SPEEDS = [0.8, 1, 1.25, 1.5, 2];
 const SLEEP_PRESETS = [5, 10, 15, 30, 45, 60, 90];
@@ -432,7 +433,18 @@ export default function Player() {
         </View>
 
         <View style={s.chapterInfo}>
-          <Text style={s.chapter}>{now.chapter}</Text>
+          {/* Demo: tapping Harry Potter's chapter 1 title goes to a set moment, paused (data/demoSettings.ts). */}
+          {demoChapterStart(now.title, now.chapterNumber, now.chapter) !== undefined ? (
+            <Pressable
+              onPress={() => playback.jumpPaused(demoChapterStart(now.title, now.chapterNumber, now.chapter)!)}
+              accessibilityRole="button"
+              accessibilityLabel={now.chapter}
+            >
+              <Text style={s.chapter}>{now.chapter}</Text>
+            </Pressable>
+          ) : (
+            <Text style={s.chapter}>{now.chapter}</Text>
+          )}
 
           <View style={s.speaking}>
             <Equalizer active={now.isPlaying} />
@@ -777,7 +789,7 @@ export default function Player() {
               }
               onPress={() => {
                 setChapterSheet(false);
-                playback.playChapter(c.chapterNumber);
+                playback.playChapter(c.chapterNumber, demoChapterStart(now.title, c.chapterNumber, c.chapter));
               }}
             />
           );

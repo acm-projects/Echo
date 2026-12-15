@@ -111,15 +111,16 @@ function VoiceStudio() {
     setPlayingId(voice.id);
   };
 
-  // Demo failsafe (data/tucked.ts): while the ready-made narrator is hidden, a voice that takes longer than
-  // NARRATOR_FAILSAFE_SECONDS from tapping Create is finished early by showing that narrator instead. When the slow
-  // request does finish, its voice is deleted straight away (even if the studio was left), so it never shows up.
+  // Demo failsafe (data/tucked.ts): while the ready-made voice (Dumbledore) is hidden, a voice that takes longer than
+  // NARRATOR_FAILSAFE_SECONDS from tapping Create, or whose request fails, is finished by showing that voice instead.
+  // When a slow request does finish, its voice is deleted straight away (even if the studio was left), so it never
+  // shows up.
   const createAttempt = useRef(0);
   const startCreate = (kind: 'design' | 'upload', clear: () => void) => {
     const attempt = ++createAttempt.current;
     setWorking(kind);
     setError(null);
-    const disarm = armNarratorFailsafe(NARRATOR_FAILSAFE_SECONDS, () => {
+    const failsafe = armNarratorFailsafe(NARRATOR_FAILSAFE_SECONDS, () => {
       if (createAttempt.current !== attempt) return;
       createAttempt.current++;
       clear();
@@ -128,10 +129,12 @@ function VoiceStudio() {
     });
     const current = () => createAttempt.current === attempt;
     const done = () => {
-      disarm();
+      failsafe.disarm();
       if (current()) setWorking(null);
     };
-    return { current, done };
+    // A failed request while the failsafe is armed shows the ready-made voice instead of the error.
+    const rescue = () => (current() ? failsafe.fireNow() : Promise.resolve(false));
+    return { current, done, rescue };
   };
 
   // A voice that finished after the failsafe showed the ready-made narrator: removed, quietly. Retried once in case the
@@ -150,6 +153,7 @@ function VoiceStudio() {
       setState(next);
       clear();
     } catch (err) {
+      if (await run.rescue()) return;
       if (run.current()) setError(err instanceof Error ? err.message : 'The voice could not be designed.');
     } finally {
       run.done();
@@ -171,6 +175,7 @@ function VoiceStudio() {
       setState(next);
       clear();
     } catch (err) {
+      if (await run.rescue()) return;
       if (run.current()) setError(err instanceof Error ? err.message : 'The recording could not be used.');
     } finally {
       run.done();

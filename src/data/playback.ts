@@ -219,13 +219,17 @@ type LoadInput = {
   durationSec?: number;
   // Where to start, for picking a book back up.
   startAtSec?: number;
+  // Go to startAtSec even when this chapter is already loaded (normally a loaded chapter keeps its place).
+  forceStart?: boolean;
+  // Load the chapter (and go to startAtSec) without starting it: the reader presses play.
+  startPaused?: boolean;
   queue?: QueuedChapter[];
 };
 
 export const playback = {
   // Switch to a book/chapter and start playing; keeps the position when it's the same chapter.
   load: async (book: LoadInput) => {
-    const { queue: chapters, durationSec, startAtSec, ...rest } = book;
+    const { queue: chapters, durationSec, startAtSec, forceStart, startPaused, ...rest } = book;
     queue = [...(chapters ?? [])].sort((a, b) => a.chapterNumber - b.chapterNumber);
     const token = ++loadToken;
     if (!book.audioPath) {
@@ -239,7 +243,10 @@ export const playback = {
     }
     const same = book.audioPath === state.audioPath;
     if (!same) flushProgress();
-    set({ ...rest, error: undefined, durationSec: same ? state.durationSec : durationSec ?? 0, positionSec: same ? state.positionSec : startAtSec ?? 0, isPlaying: true, speaker: '' });
+    const keepPlace = same && !(forceStart && startAtSec !== undefined);
+    set({ ...rest, error: undefined, durationSec: same ? state.durationSec : durationSec ?? 0, positionSec: keepPlace ? state.positionSec : startAtSec ?? 0, isPlaying: !startPaused, speaker: '' });
+    if (same && !keepPlace) player?.seekTo(startAtSec ?? 0).catch(() => {});
+    if (startPaused) player?.pause();
     const p = audio();
     if (!same) {
       void loadTimeline(book.bookId, book.chapterNumber - 1, token);
@@ -282,11 +289,21 @@ export const playback = {
   },
   // The book's playable chapters in order (empty for a test book, whose chapters have no audio).
   chapters: () => queue,
-  // Jumps to a chapter of the book that's playing and plays it from the start.
-  playChapter: (chapterNumber: number) => {
+  // Jumps to a chapter of the book that's playing and plays it from the start (or from startAtSec, even when it's the
+  // chapter already playing).
+  playChapter: (chapterNumber: number, startAtSec?: number) => {
     const item = queue.find((c) => c.chapterNumber === chapterNumber);
-    if (!item || item.chapterNumber === state.chapterNumber) return;
-    void playback.load({ title: state.title, author: state.author, bookId: state.bookId, ...item, queue });
+    if (!item || (item.chapterNumber === state.chapterNumber && startAtSec === undefined)) return;
+    void playback.load({ title: state.title, author: state.author, bookId: state.bookId, ...item, queue, startAtSec, forceStart: startAtSec !== undefined, startPaused: startAtSec !== undefined });
+  },
+  // Demo jump within the chapter that's loaded: goes to `seconds` and pauses there, ready to press play.
+  jumpPaused: (seconds: number) => {
+    if (state.audioPath && player) {
+      if (player.isLoaded) player.seekTo(seconds).catch(() => {});
+      else pendingSeekSec = seconds;
+      player.pause();
+    }
+    set({ positionSec: seconds, isPlaying: false });
   },
   nextChapter: () => {
     const upcoming = queue.find((c) => c.chapterNumber > state.chapterNumber);
